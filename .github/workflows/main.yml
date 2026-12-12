@@ -1,0 +1,77 @@
+
+name: MT5 EA Compile
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'PowerOfStocks_5EMA_SELL.mq5'
+      - '.github/workflows/main.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  compile:
+    runs-on: windows-latest
+
+    steps:
+      - name: Download repository
+        uses: actions/checkout@v4
+
+      - name: Download MT5 installer
+        shell: pwsh
+        run: |
+          Invoke-WebRequest `
+            -Uri "https://download.mql5.com/cdn/web/metaquotes.software.corp/mt5/mt5setup.exe" `
+            -OutFile "$env:TEMP\mt5setup.exe"
+
+      - name: Install MT5
+        shell: pwsh
+        run: |
+          Start-Process "$env:TEMP\mt5setup.exe" `
+            -ArgumentList '/auto /path:"C:\MT5"' -Wait
+
+      - name: Compile EA
+        shell: pwsh
+        run: |
+          $editor = Get-ChildItem "C:\MT5" -Filter "metaeditor64.exe" -Recurse |
+            Select-Object -First 1
+
+          if (-not $editor) {
+            throw "MetaEditor not found"
+          }
+
+          $source = Join-Path $env:GITHUB_WORKSPACE "PowerOfStocks_5EMA_SELL.mq5"
+
+          if (-not (Test-Path $source)) {
+            throw "MQ5 source file not found"
+          }
+
+          $expertDir = "C:\MT5\MQL5\Experts"
+          New-Item -ItemType Directory -Force -Path $expertDir | Out-Null
+
+          $target = Join-Path $expertDir "PowerOfStocks_5EMA_SELL.mq5"
+          Copy-Item $source $target -Force
+
+          $process = Start-Process $editor.FullName `
+            -ArgumentList "/compile:`"$target`" /log" `
+            -Wait -PassThru
+
+          Get-Content "$target.log" -ErrorAction SilentlyContinue
+
+          if (-not (Test-Path "$expertDir\PowerOfStocks_5EMA_SELL.ex5")) {
+            throw "Compilation failed. Check compiler log."
+          }
+
+          Write-Host "EA COMPILED SUCCESSFULLY"
+
+      - name: Upload compiled EA and log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: MT5-EA-Build
+          path: |
+            C:\MT5\MQL5\Experts\PowerOfStocks_5EMA_SELL.ex5
+            C:\MT5\MQL5\Experts\PowerOfStocks_5EMA_SELL.mq5.log
+          if-no-files-found: warn
