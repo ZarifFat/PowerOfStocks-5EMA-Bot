@@ -1,0 +1,1 @@
+# PowerOfStocks-5EMA-Bot
